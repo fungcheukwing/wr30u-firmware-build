@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'config/seed.config'
+      - 'config/extra.config'
       - '.github/workflows/build.yml'
 
 permissions:
@@ -37,6 +37,7 @@ jobs:
 
       - name: Prepare source
         run: |
+          set -eux
           git clone --depth=1 -b openwrt-21.02 https://github.com/hanwckf/immortalwrt-mt798x.git openwrt
           cd openwrt
           ./scripts/feeds update -a
@@ -44,25 +45,28 @@ jobs:
           git clone --depth=1 https://github.com/vernesong/OpenClash.git /tmp/OpenClash
           mv /tmp/OpenClash/luci-app-openclash package/luci-app-openclash
           rm -rf package/luci-app-openclash/.git
-          cp ../config/seed.config .config
+          grep -v '^CONFIG_TARGET_DEVICE_' defconfig/mt7981-ax3000.config > .config
+          cat ../config/extra.config >> .config
           make defconfig
-          echo "=== effective config ==="
-          grep -E 'CONFIG_TARGET_DEVICE_mediatek_mt7981_DEVICE_|CONFIG_MTK_(MT_WIFI|WIFI_MT_MAC|CHIP_MT7981|FIRST_IF_MT7981)=' .config | sort
-          grep -E 'CONFIG_PACKAGE_(luci-app-openclash|luci-app-upnp|miniupnpd|kmod-mediatek_hnat|luci-app-turboacc-mtk|kmod-tcp-bbr|kmod-mt_wifi|luci-app-mtwifi-cfg)=' .config | sort
+          echo "=== devices ==="
+          grep -E '^CONFIG_TARGET_DEVICE_mediatek_mt7981_DEVICE_.*=y' .config | sort
+          echo "=== wifi/warp ==="
+          grep -E '^CONFIG_(WARP_VERSION|WARP_CHIPSET|MTK_CHIP_MT7981|MTK_FIRST_IF_MT7981|MTK_CONNINFRA_APSOC_MT7981)=' .config | sort
+          echo "=== packages ==="
+          grep -E '^CONFIG_PACKAGE_(luci-app-openclash|luci-app-upnp|miniupnpd|kmod-mediatek_hnat|luci-app-turboacc-mtk|kmod-tcp-bbr|kmod-mt_wifi|luci-app-mtwifi-cfg)=' .config | sort
 
       - name: Cache dl
         uses: actions/cache@v4
         with:
           path: openwrt/dl
-          key: dl-${{ hashFiles('config/seed.config') }}-${{ github.run_id }}
+          key: dl-${{ github.run_id }}
           restore-keys: |
-            dl-${{ hashFiles('config/seed.config') }}-
             dl-
 
       - name: Download packages
         run: |
           cd openwrt
-          make -j$(nproc) download V=s 2>&1 | tail -n 40 || make -j1 download V=s 2>&1 | tail -n 40 || true
+          make -j$(nproc) download V=s 2>&1 | tail -n 30 || make -j1 download V=s 2>&1 | tail -n 30 || true
 
       - name: Build firmware
         run: |
@@ -78,8 +82,8 @@ jobs:
           cp -v openwrt/bin/targets/mediatek/mt7981/*.bin out/ 2>/dev/null || true
           cp -v openwrt/bin/targets/mediatek/mt7981/*.manifest out/ 2>/dev/null || true
           cp -v openwrt/bin/targets/mediatek/mt7981/sha256sums out/ 2>/dev/null || true
-          cp -v config/seed.config out/seed.config 2>/dev/null || true
-          grep -E '^CONFIG_(TARGET_DEVICE|PACKAGE_(luci-app-openclash|luci-app-upnp|miniupnpd|kmod-mediatek_hnat|luci-app-turboacc-mtk|kmod-tcp-bbr|kmod-mt_wifi|luci-app-mtwifi-cfg)|MTK_CHIP_MT7981)' openwrt/.config > out/effective-config.txt 2>/dev/null || true
+          cp -v openwrt/.config out/effective-config.txt 2>/dev/null || true
+          if [ -d openwrt/logs ]; then tar -czf out/build-logs.tar.gz -C openwrt logs 2>/dev/null || true; fi
           if [ -f build.log ]; then tail -c 400000 build.log > out/build-log-tail.txt; else echo 'no build log' > out/build-log-tail.txt; fi
           ls -lh out
 
@@ -91,7 +95,7 @@ jobs:
           name: build-${{ github.run_number }} (${{ job.status }})
           body: |
             Xiaomi WR30U / MT7981 / ImmortalWrt 21.02
-            闭源无线 (mt_wifi 7.6.7.x) + MTK HNAT + OpenClash + UPnP
+            closed-source wifi (mt_wifi 7.6.7.x) + MTK HNAT + OpenClash + UPnP
             job status: ${{ job.status }}
             source: hanwckf/immortalwrt-mt798x@07a9d29 (openwrt-21.02)
           files: out/*
