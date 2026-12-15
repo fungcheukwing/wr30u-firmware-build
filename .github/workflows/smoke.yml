@@ -1,0 +1,21 @@
+name: smoke
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/smoke.yml'
+permissions:
+  contents: write
+jobs:
+  s:
+    runs-on: ubuntu-22.04
+    steps:
+      - run: |
+          echo smoke ok
+          echo "runner: $(nproc) cores, $(df -h / | tail -1)"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: smoke-${{ github.run_number }}
+          name: smoke-${{ github.run_number }}
+          body: "pipeline smoke test"
+          files: README.md
